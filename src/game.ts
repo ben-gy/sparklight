@@ -77,7 +77,11 @@ export type Ev =
    */
   | { k: 'end'; reason: EndReason; score: number; haze: number; sparks: number };
 
-export type EndReason = 'haze' | 'perfect' | 'deck';
+/**
+ * `alone` is not a rules ending — it is the room collapsing to one person. It exists so that a
+ * survivor reaches the summary instead of a board that will never move again.
+ */
+export type EndReason = 'haze' | 'perfect' | 'deck' | 'alone';
 
 // ── knowledge ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -359,6 +363,19 @@ function step(g: Game): boolean {
   g.turnNo++;
   g.turn = (g.turn + 1) % g.setup.players;
   return true;
+}
+
+/**
+ * End the night from outside the rules, with whatever the crew had raised.
+ *
+ * The one caller is a room that has emptied out. A co-op has no winner to hand it to, so there is
+ * nothing to adjudicate — but a night that simply stops is the worst outcome available, and it is
+ * precisely what happened before this existed: the last player sat on a correct, frozen board where
+ * it was nobody's turn, for ever.
+ */
+export function concede(g: Game, reason: EndReason): boolean {
+  if (g.over) return false;
+  return finish(g, reason);
 }
 
 function finish(g: Game, reason: EndReason): boolean {

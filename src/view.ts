@@ -285,7 +285,9 @@ export function summarise(g: Game, names: string[]): Summary {
     }));
 
   const headline =
-    g.reason === 'perfect'
+    g.reason === 'alone'
+      ? 'Everyone else left. The night ended where it stood.'
+      : g.reason === 'perfect'
       ? 'Every plume full. The sky is finished.'
       : g.reason === 'haze'
         ? 'The third haze closed the sky early.'

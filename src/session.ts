@@ -44,6 +44,7 @@ import { suitsOf, type Mode } from './modes';
 import {
   actSeat,
   apply,
+  concede,
   createGame,
   defaultSetup,
   isTouched,
@@ -392,12 +393,33 @@ export class Session {
     this.away.add(seat);
     this.peerOfSeat[seat] = '';
     this.changed();
+    this.maybeWalkover();
     this.maybeBot();
   }
 
   /** Everyone else has gone. There is nothing left to co-operate with. */
   alone(): boolean {
     return this.mySeat !== null && this.away.size >= this.players - 1 && this.bots.size === 0;
+  }
+
+  /**
+   * THE WALKOVER, and it is not a nicety — without it a two-player room HANGS.
+   *
+   * When the dealer leaves a two-player room, the survivor is promoted and asks the room what it is
+   * holding. There is nobody left to answer. So its own hand stays hidden, which means `viewFor`
+   * correctly refuses to build a view for the seat the crew's bot is supposed to be covering — and
+   * the night stops dead on a board that looks perfectly fine, where it is simply nobody's turn.
+   * Found by closing the host's tab on the live site and watching the survivor try ninety times to
+   * take a turn, which is exactly the check the multiplayer gate exists for.
+   *
+   * A co-op has nobody to award the win to, so the honest ending is: stop here, keep the score, and
+   * show the summary. Every peer reaches the results, which is the rule that outranks the rest.
+   */
+  private maybeWalkover(): void {
+    if (!this.g || this.g.over || this.rebuilding) return;
+    if (!this.alone()) return;
+    concede(this.g, 'alone');
+    this.changed();
   }
 
   /**
@@ -482,6 +504,7 @@ export class Session {
     this.turnSince = this.now();
     this.pushViews();
     this.changed();
+    this.maybeWalkover();
     this.maybeBot();
   }
 
@@ -492,6 +515,7 @@ export class Session {
    */
   tick(): void {
     if (this.rebuilding) this.tryRebuild();
+    this.maybeWalkover();
     if (!this.isHost || !this.g || this.g.over) return;
     const t = this.now();
 

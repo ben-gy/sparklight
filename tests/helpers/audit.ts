@@ -311,7 +311,11 @@ export function auditGame(input: AuditInput): AuditReport {
       const reasonHolds =
         (e.reason === 'haze' && haze >= AUDIT_MAX_HAZE) ||
         (e.reason === 'perfect' && plumesFull()) ||
-        (e.reason === 'deck' && endsAfter >= 0 && turnNo >= endsAfter);
+        (e.reason === 'deck' && endsAfter >= 0 && turnNo >= endsAfter) ||
+        // Not a rules ending: the room emptied out. It can happen at any point, so there is nothing
+        // about the position to verify — only that the score reported still matches the plumes,
+        // which is checked above and applies to every ending alike.
+        e.reason === 'alone';
       if (!reasonHolds) {
         r.badEndings++;
         note(`the night ended as '${e.reason}' with haze ${haze}, turn ${turnNo}, endsAfter ${endsAfter}`);

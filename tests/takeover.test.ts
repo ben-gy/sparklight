@@ -35,7 +35,7 @@ import { HIDDEN, buildDeck } from '../src/cards';
 import { DEFAULT_TIER, decide, tierOf, viewFor } from '../src/bot';
 import { MODES, suitsOf, type Mode } from '../src/modes';
 import { actSeat, legal, legalActions, packRaise, type Game } from '../src/game';
-import { SILENT_MS, Session, deckSizeOf } from '../src/session';
+import { CLAIM_MS, SILENT_MS, Session, deckSizeOf } from '../src/session';
 import { Room } from './helpers/bus';
 
 const TIER = tierOf(DEFAULT_TIER);
@@ -559,7 +559,16 @@ describe('a room down to one player is a walkover, not an eternal wait', () => {
     dealer.peerLeft('b');
 
     expect(dealer.alone(), 'the last crewmate left and the night would wait for them for ever').toBe(true);
-    expect(dealer.g!.over, 'alone() is a signal for the screen, not an ending in itself').toBe(false);
+
+    /**
+     * `alone()` used to be a signal for the screen and nothing more, and the night was left running.
+     * That is what hung the game on production: with nobody to co-operate with, and — after a
+     * takeover — nobody to say what the survivor is holding, the board is correct and it is simply
+     * nobody's turn, for ever. It is an ENDING now, taken on the next tick.
+     */
+    dealer.tick();
+    expect(dealer.g!.over, 'the room emptied out and the night carried on regardless').toBe(true);
+    expect(dealer.g!.reason).toBe('alone');
   });
 
   it('and so does the survivor that was PROMOTED into an empty room', () => {
@@ -617,5 +626,48 @@ describe('only the peer holding the deck may drive a bot', () => {
     const guest = crew.at(1);
     const other = (dealer.g!.turn + 1) % 3;
     expect(guest.submit(packRaise(other === 1 ? 2 : other, 0)), 'a guest proposed a move for another seat').toBe(false);
+  });
+});
+
+// ── the walkover ──────────────────────────────────────────────────────────────────────────────────
+
+describe('a room that empties out ends, rather than hanging', () => {
+  /**
+   * THE BUG THIS SECTION EXISTS FOR, found by closing the host's tab on the live site.
+   *
+   * When the dealer leaves a TWO-player room the survivor is promoted and asks the room what it is
+   * holding — and there is nobody left to answer. So its own hand stays HIDDEN, `viewFor` correctly
+   * refuses to build a view for the seat the crew's bot is supposed to be covering, and the night
+   * stops dead on a board that looks completely fine and where it is simply nobody's turn. Measured
+   * on production: ninety attempts to take a turn, and not one byte of state changed.
+   *
+   * A co-op has nobody to award the win to, so the honest ending is to stop, keep the score, and
+   * show the summary — the rule that every peer reaches the results outranks tidiness about how.
+   */
+  it('concedes as a walkover when the last peer goes, and the survivor reaches the summary', () => {
+    const crew = track(openRoom({ ids: ['a', 'b'] }));
+    const survivor = promote(crew, 0, 1);
+    crew.room.ticks(CLAIM_MS + 4000);
+
+    expect(survivor.alone()).toBe(true);
+    expect(survivor.g!.over, 'the survivor is sitting on a board that will never move again').toBe(true);
+    expect(survivor.g!.reason).toBe('alone');
+    expect(crew.room.ended.has('b'), 'the survivor never reached the summary').toBe(true);
+  });
+
+  it('keeps whatever the crew had raised rather than zeroing it', () => {
+    const crew = track(openRoom({ ids: ['a', 'b'] }));
+    const before = crew.at(0).g!.plumes.reduce((x, y) => x + y, 0);
+    const survivor = promote(crew, 0, 1);
+    crew.room.ticks(CLAIM_MS + 4000);
+    expect(survivor.g!.plumes.reduce((x, y) => x + y, 0)).toBe(before);
+  });
+
+  it('does NOT walk over while somebody else is still in the room', () => {
+    const crew = track(openRoom({ ids: ['a', 'b', 'c'] }));
+    const promoted = promote(crew, 0, 1);
+    crew.room.ticks(CLAIM_MS + 4000);
+    expect(promoted.alone()).toBe(false);
+    expect(promoted.g!.over, 'a three-player room lost one peer and gave up').toBe(false);
   });
 });
